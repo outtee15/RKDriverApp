@@ -18,7 +18,11 @@ mod ui_tests;
 use eframe::egui;
 
 fn main() -> eframe::Result {
-    let demo = std::env::args().any(|a| a == "--demo");
+    let has = |arg: &str| std::env::args().skip(1).any(|a| a == arg);
+    if has("--uninstall") {
+        std::process::exit(uninstall(has("--quiet")));
+    }
+    let demo = has("--demo");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("RK Driver")
@@ -48,32 +52,47 @@ fn main() -> eframe::Result {
     r
 }
 
-/// A keycap: orange rounded square with a lighter top.
-fn icon() -> egui::IconData {
-    const N: i32 = 64;
-    let inside = |x: i32, y: i32, lo: i32, hi: i32, r: i32| {
-        let d = |v: i32| {
-            if v < lo + r {
-                lo + r - v
-            } else if v > hi - r {
-                v - (hi - r)
-            } else {
-                0
-            }
-        };
-        (lo..=hi).contains(&x) && (lo..=hi).contains(&y) && d(x).pow(2) + d(y).pow(2) <= r * r
+/// `--uninstall`, as started from "Installed apps" in Windows.
+fn uninstall(quiet: bool) -> i32 {
+    let say = |level, text: &str, buttons| {
+        rfd::MessageDialog::new()
+            .set_level(level)
+            .set_title("RK Driver")
+            .set_description(text)
+            .set_buttons(buttons)
+            .show()
     };
-    let rgba = (0..N * N)
-        .flat_map(|i| {
-            let (x, y) = (i % N, i / N);
-            if inside(x, y + 4, 14, 49, 8) {
-                [255, 150, 110, 255]
-            } else if inside(x, y, 3, 60, 12) {
-                [232, 84, 48, 255]
-            } else {
-                [0; 4]
+    let run = || -> anyhow::Result<bool> {
+        let places = rk_install::Places::of_user()?;
+        // A copy started from elsewhere must not remove itself.
+        anyhow::ensure!(
+            rk_install::same(&std::env::current_exe()?, &places.exe()),
+            "This copy of RK Driver was not installed by setup, so there is nothing to remove."
+        );
+        let ask = "Remove RK Driver from this PC?\n\nYour macros and settings stay in %APPDATA%\\RK Driver, and the \
+                   keyboard keeps its own settings.";
+        if !quiet && say(rfd::MessageLevel::Info, ask, rfd::MessageButtons::YesNo) != rfd::MessageDialogResult::Yes {
+            return Ok(false);
+        }
+        places.uninstall()?;
+        Ok(true)
+    };
+    match run() {
+        Ok(done) => {
+            if done && !quiet {
+                say(rfd::MessageLevel::Info, "RK Driver was removed.", rfd::MessageButtons::Ok);
             }
-        })
-        .collect();
-    egui::IconData { rgba, width: N as u32, height: N as u32 }
+            0
+        }
+        Err(e) => {
+            if !quiet {
+                say(rfd::MessageLevel::Error, &format!("{e:#}"), rfd::MessageButtons::Ok);
+            }
+            1
+        }
+    }
+}
+
+fn icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/window.png")).expect("the icon is a valid picture")
 }

@@ -2378,18 +2378,36 @@ dependencies = [
 
 [[package]]
 name = "rk-driver"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "eframe",
  "egui_kittest",
  "image",
  "rfd",
+ "rk-install",
  "rk-protocol",
  "serde",
  "serde_json",
  "windows-sys 0.61.2",
  "winresource",
+]
+
+[[package]]
+name = "rk-driver-setup"
+version = "0.3.0"
+dependencies = [
+ "eframe",
+ "rk-install",
+ "winresource",
+]
+
+[[package]]
+name = "rk-install"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "windows",
 ]
 
 [[package]]

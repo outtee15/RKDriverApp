@@ -12,12 +12,26 @@ A native Windows 11 version of the Royal Kludge web driver, written in Rust.
 ## Credits
 
 The design, the functions and the keyboard protocol all come from Royal Kludge's web driver at
-<https://drive.rkgaming.com/>. "Royal Kludge" and "RK" are trademarks of their owner. The logo, icon and keyboard
-drawings here were made for this app; none of the site's artwork is included.
+<https://drive.rkgaming.com/>. "Royal Kludge" and "RK" are trademarks of their owner. The app icon is Royal Kludge's logo
+and belongs to them; it is used here only to show which keyboards the app is for.
+
+## Install
+
+1. Download `rk-driver-setup.exe` from the [latest release](https://github.com/outtee15/rk-driver-unofficial/releases/latest).
+2. Run it. The file is not signed, so Windows may show "Windows protected your PC". If you trust it, choose
+   **More info**, then **Run anyway**.
+3. Choose whether you want a desktop shortcut and help with pinning the app to the Start menu, then press **Install**.
+
+Setup adds RK Driver to the programs in the Start menu. It installs for your account only, needs no administrator
+rights and downloads nothing else. Windows does not let programs pin themselves, so setup opens the right folder and
+you choose **Pin to Start** there.
+
+To remove the app, use Windows **Settings > Apps > Installed apps**. Your macros and settings stay in
+`%APPDATA%\RK Driver`.
 
 ## Use
 
-Connect the keyboard by USB cable, start `rk-driver.exe`, press **Select device**.
+Connect the keyboard by USB cable, start RK Driver, press **Select device**.
 `rk-driver.exe --demo` opens a simulated keyboard, so you can look around without changing anything.
 
 Close the web driver first: two programs changing the same keyboard get in each other's way.
@@ -53,7 +67,7 @@ and are not supported.
 ## Build
 
 You need [Rust](https://rustup.rs/) and the Visual Studio C++ build tools with the Windows SDK.
-The app is built to `target\release\rk-driver.exe`.
+The app is built to `target\release\rk-driver.exe`. `tools\build-setup.ps1` builds the setup program.
 
 ```
 cargo build --release

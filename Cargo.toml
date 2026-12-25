@@ -1,14 +1,15 @@
 [workspace]
-members = [".", "protocol"]
+members = [".", "protocol", "install", "setup"]
 
 [package]
 name = "rk-driver"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Unofficial native Windows driver for Royal Kludge magnetic keyboards"
 
 [dependencies]
 rk-protocol = { path = "protocol" }
+rk-install = { path = "install" }
 anyhow = "1"
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
 rfd = "0.18"

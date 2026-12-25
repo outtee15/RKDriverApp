@@ -706,7 +706,7 @@ pub fn credit(ui: &mut Ui, before: &str) {
     }
 }
 
-/// Text mark drawn for this app; Royal Kludge's own logo is not included.
+/// Text mark drawn for this app.
 fn wordmark(ui: &mut Ui, k: f32) {
     let (rect, r) = ui.allocate_exact_size(vec2(132.0, 46.0) * k, Sense::hover());
     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, "RK Driver"));

@@ -70,7 +70,7 @@ fn body(app: &mut App, ui: &mut Ui, s: Option<&State>) {
     ui.add(
         Label::new(theme::small(
             "Royal Kludge and RK are trademarks of their owner. This independent app is not made, endorsed or supported by \
-             Royal Kludge, and contains none of its artwork.",
+             Royal Kludge. The app icon is their logo.",
         ))
         .wrap(),
     );
