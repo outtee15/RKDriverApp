@@ -387,7 +387,28 @@ fn rapid(app: &mut App, ui: &mut Ui, s: &State) {
     });
 }
 
+fn snap_tap(app: &mut App, ui: &mut Ui, s: &State) {
+    ui.horizontal(|ui| {
+        title(ui, "WASD Snap Tap");
+        let mut on = app.snap_for(s);
+        if theme::switch(ui, &mut on, "Snap tap for this keyboard").changed() {
+            app.set_snap_for(ui.ctx(), s, on);
+        }
+        if app.prefs.snap_tap {
+            ui.label(theme::small("Already on for every keyboard, on the WASD Snap Tap page."));
+        }
+    });
+    note(
+        ui,
+        None,
+        "Of A and D, or W and S, the key pressed last counts. Remembered for this keyboard: it turns on by itself \
+         whenever the keyboard is plugged in and RK Driver is open. Some games forbid it.",
+    );
+    ui.add_space(8.0);
+}
+
 fn advanced(app: &mut App, ui: &mut Ui, s: &State) {
+    snap_tap(app, ui, s);
     title(ui, "Deadzone Settings (Selected Key)");
     note(
         ui,

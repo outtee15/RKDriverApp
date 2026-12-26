@@ -1,7 +1,10 @@
 //! Owns the keyboard on a background thread so the window never waits for USB.
+use crate::prefs::keyboard_id;
+use crate::snap::{Rule, SnapTap};
 use anyhow::{Result, anyhow};
 use rk_protocol::transport::{self, Found};
 use rk_protocol::{HidApi, Keyboard, Live, State, kv, sim::SimKeyboard, slot};
+use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -22,6 +25,7 @@ pub enum Command {
     /// Starts (with or without raw sensor data) or stops live key readings.
     Watch(Option<bool>),
     Calibrate(bool),
+    SnapTap(Rule),
 }
 
 pub enum Event {
@@ -36,6 +40,8 @@ pub enum Event {
     },
     Failed(String),
     Live(Box<Live>),
+    /// Snap tap went on or off, or (`None`) Windows refused it.
+    SnapTap(Option<bool>),
 }
 
 pub struct Link {
@@ -51,8 +57,18 @@ impl Link {
         let (tx, commands) = channel();
         let (events, rx) = channel();
         let thread = std::thread::spawn(move || {
-            Worker { events, wake: Box::new(wake), conn: None, watch: None, calibrating: false, seen: None }
-                .run(commands)
+            Worker {
+                events,
+                wake: Box::new(wake),
+                conn: None,
+                watch: None,
+                calibrating: false,
+                seen: None,
+                rule: Rule::default(),
+                snap: None,
+                plugged: HashMap::new(),
+            }
+            .run(commands)
         });
         Link { tx: Some(tx), rx, thread: Some(thread), sent: 0 }
     }
@@ -97,6 +113,18 @@ struct Worker {
     watch: Option<bool>,
     calibrating: bool,
     seen: Option<Vec<Found>>,
+    /// Snap tap is looked after here because this thread also runs while the window
+    /// is minimized, and notices keyboards coming and going.
+    rule: Rule,
+    snap: Option<SnapTap>,
+    plugged: HashMap<std::ffi::CString, Plugged>,
+}
+
+/// A keyboard that is plugged in, whether or not the user has selected it.
+#[derive(Default)]
+struct Plugged {
+    id: Option<String>,
+    tries: u8,
 }
 
 const SCAN_EVERY: Duration = Duration::from_millis(1000);
@@ -159,12 +187,15 @@ impl Worker {
         let Some(api) = api else { return };
         let Ok(found) = transport::list(api) else { return };
         let gone = matches!(&self.conn, Some(Connection { source: Source::Usb(f), .. }) if !found.contains(f));
+        self.identify(api, &found);
         if self.seen.as_ref() != Some(&found) {
             self.emit(Event::Devices(found.clone()));
             self.seen = Some(found);
         }
+        self.update_snap();
         if gone {
             self.drop_connection(Some("The keyboard was disconnected.".into()));
+            self.update_snap();
             return;
         }
         if self.watch.is_none()
@@ -176,6 +207,46 @@ impl Worker {
             c.state = s;
             let state = Box::new(c.state.clone());
             self.emit(Event::Connected(state));
+        }
+    }
+
+    /// Asks new keyboards who they are, but only if the answer matters.
+    fn identify(&mut self, api: &HidApi, found: &[Found]) {
+        self.plugged.retain(|path, _| found.iter().any(|f| f.path == *path));
+        if self.rule.keyboards.is_empty() {
+            return;
+        }
+        for f in found {
+            let p = self.plugged.entry(f.path.clone()).or_default();
+            // One that was just plugged in may need a moment; a silent one is left alone.
+            if p.id.is_some() || p.tries >= 5 {
+                continue;
+            }
+            p.tries += 1;
+            p.id = match &self.conn {
+                Some(c) if c.source == Source::Usb(f.clone()) => Some(keyboard_id(c.state.pid, &c.state.info.serial)),
+                _ => transport::open(api, f)
+                    .and_then(|t| Keyboard::new(t).info())
+                    .ok()
+                    .map(|i| keyboard_id(f.pid, &i.serial)),
+            };
+        }
+    }
+
+    fn update_snap(&mut self) {
+        let selected = self.conn.as_ref().map(|c| keyboard_id(c.state.pid, &c.state.info.serial));
+        let mut present = self.plugged.values().filter_map(|p| p.id.as_ref()).chain(&selected);
+        let want = self.rule.always || present.any(|id| self.rule.keyboards.contains(id));
+        if want == self.snap.is_some() {
+            return;
+        }
+        self.snap = want.then(SnapTap::start).flatten();
+        if want && self.snap.is_none() {
+            // Not tried again until the user changes something.
+            self.rule = Rule::default();
+            self.emit(Event::SnapTap(None));
+        } else {
+            self.emit(Event::SnapTap(Some(want)));
         }
     }
 
@@ -219,11 +290,13 @@ impl Worker {
                     }
                     Err(e) => self.drop_connection(Some(format!("Could not connect: {e:#}"))),
                 }
+                self.update_snap();
                 false
             }
             Command::Disconnect => {
                 self.close();
                 self.drop_connection(None);
+                self.update_snap();
                 false
             }
             Command::Run(job) => {
@@ -238,6 +311,11 @@ impl Worker {
                         Err(_) => self.drop_connection(Some(format!("Lost the keyboard: {e:#}"))),
                     }
                 }
+                true
+            }
+            Command::SnapTap(rule) => {
+                self.rule = rule;
+                self.update_snap();
                 true
             }
             Command::Watch(w) => {
@@ -274,6 +352,29 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Run by hand with a keyboard attached. Only asks it who it is.
+    #[test]
+    #[ignore = "needs a real keyboard"]
+    fn real_keyboard_turns_snap_tap_on_by_itself() {
+        let mut api = HidApi::new().unwrap();
+        let f = transport::list(&mut api).unwrap().into_iter().next().expect("no keyboard");
+        let who = || keyboard_id(f.pid, &Keyboard::new(transport::open(&api, &f).unwrap()).info().unwrap().serial);
+        let id = who();
+        assert_eq!(id, who(), "the same keyboard has the same id");
+        let mut l = Link::start(|| {});
+        let snap = |l: &Link| wait(l, |e| if let Event::SnapTap(s) = e { Some(s) } else { None });
+        l.send(Command::SnapTap(Rule { always: false, keyboards: [id].into() }));
+        assert_eq!(snap(&l), Some(true));
+        l.send(Command::SnapTap(Rule { always: false, keyboards: [keyboard_id(f.pid, "another one")].into() }));
+        assert_eq!(snap(&l), Some(false));
+        l.send(Command::Disconnect);
+        wait(&l, |e| match e {
+            Event::Disconnected(_) => Some(()),
+            Event::SnapTap(s) => panic!("another keyboard's setting was used: {s:?}"),
+            _ => None,
+        });
+    }
 
     fn wait<T>(l: &Link, mut f: impl FnMut(Event) -> Option<T>) -> T {
         let end = Instant::now() + Duration::from_secs(10);

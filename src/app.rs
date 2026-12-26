@@ -2,9 +2,9 @@
 use crate::layout::{self, Layout};
 use crate::link::{Command, Event, Link, Source};
 use crate::macros::Library;
-use crate::prefs::{Look, Prefs};
+use crate::prefs::{Look, Prefs, keyboard_id};
 use crate::recorder::Recorder;
-use crate::snap::SnapTap;
+use crate::snap::Rule;
 use crate::{board, keys, pages, theme};
 use eframe::egui::{self, *};
 use rk_protocol::transport::Found;
@@ -63,7 +63,8 @@ pub struct App {
     pub prefs: Prefs,
     pub ask: Option<Ask>,
     pub recorder: Option<Recorder>,
-    pub snap: Option<SnapTap>,
+    /// Whether snap tap is working right now, for whichever reason.
+    pub snap_on: bool,
     pub keys: pages::keys::View,
     pub perf: pages::performance::View,
     pub adv: pages::advanced::View,
@@ -93,7 +94,7 @@ impl App {
             prefs,
             ask: None,
             recorder: None,
-            snap: None,
+            snap_on: false,
             keys: Default::default(),
             perf: Default::default(),
             adv: Default::default(),
@@ -109,9 +110,7 @@ impl App {
         if let Some(w) = library.1 {
             app.error(ctx, w);
         }
-        if app.prefs.snap_tap {
-            app.set_snap(ctx, true);
-        }
+        app.send_snap_rule();
         if demo {
             app.connect(Source::Demo);
         }
@@ -152,12 +151,34 @@ impl App {
         }
     }
 
+    fn send_snap_rule(&mut self) {
+        let rule = Rule { always: self.prefs.snap_tap, keyboards: self.prefs.snap_keyboards.clone() };
+        self.link.send(Command::SnapTap(rule));
+    }
+
+    /// Snap tap with every keyboard.
     pub fn set_snap(&mut self, ctx: &Context, on: bool) {
-        self.snap = on.then(SnapTap::start).flatten();
-        if on && self.snap.is_none() {
-            self.error(ctx, "Windows did not allow snap tap to start.");
+        self.prefs.snap_tap = on;
+        self.snap_changed(ctx);
+    }
+
+    pub fn snap_for(&self, s: &State) -> bool {
+        self.prefs.snap_keyboards.contains(&keyboard_id(s.pid, &s.info.serial))
+    }
+
+    /// Snap tap whenever this keyboard is plugged in.
+    pub fn set_snap_for(&mut self, ctx: &Context, s: &State, on: bool) {
+        let id = keyboard_id(s.pid, &s.info.serial);
+        if on {
+            self.prefs.snap_keyboards.insert(id);
+        } else {
+            self.prefs.snap_keyboards.remove(&id);
         }
-        self.prefs.snap_tap = self.snap.is_some();
+        self.snap_changed(ctx);
+    }
+
+    fn snap_changed(&mut self, ctx: &Context) {
+        self.send_snap_rule();
         if let Err(e) = self.prefs.save() {
             self.error(ctx, e);
         }
@@ -220,6 +241,12 @@ impl App {
                     }
                     self.watching = None;
                     self.error(ctx, m);
+                }
+                Event::SnapTap(on) => {
+                    self.snap_on = on == Some(true);
+                    if on.is_none() {
+                        self.error(ctx, "Windows did not allow snap tap to start.");
+                    }
                 }
                 Event::Live(l) => {
                     if self.watching.is_some() {

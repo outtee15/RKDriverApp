@@ -109,15 +109,44 @@ fn snap_tap_works_without_a_supported_keyboard() {
     let mut h = start(false);
     h.run_steps(3);
     click(&mut h, "WASD snap tap for any keyboard");
-    assert!(h.state().page == Page::SnapTap && h.state().snap.is_none());
+    assert!(h.state().page == Page::SnapTap && !h.state().snap_on);
     for on in [true, false, true] {
-        h.get_by_label("Snap tap").click();
+        h.get_by_label("Snap tap for every keyboard").click();
         h.run_steps(3);
-        assert_eq!((h.state().snap.is_some(), h.state().prefs.snap_tap), (on, on));
+        assert_eq!(h.state().prefs.snap_tap, on);
+        until(&mut h, "snap tap", |a| a.snap_on == on);
     }
     shot(&mut h, "snap");
     open(&mut h, Page::Settings);
-    assert!(h.state().snap.is_some(), "stays on when leaving the page");
+    assert!(h.state().snap_on, "stays on when leaving the page");
+}
+
+#[test]
+fn snap_tap_is_remembered_for_one_keyboard() {
+    let mut h = start(true);
+    open(&mut h, Page::Performance);
+    click(&mut h, "Advanced Settings");
+    h.get_by_label("Snap tap for this keyboard").click();
+    until(&mut h, "snap tap", |a| a.snap_on);
+    assert!(!h.state().prefs.snap_tap && h.state().prefs.snap_keyboards.len() == 1);
+    shot(&mut h, "snap-keyboard");
+    open(&mut h, Page::SnapTap);
+    h.get_by_label("On, because of a keyboard that is plugged in");
+    // Settings made around the switch still arrive.
+    open(&mut h, Page::Performance);
+    click(&mut h, "Normal Mode");
+    click(&mut h, "Increase Global actuation");
+    until(&mut h, "travel", |a| a.state.as_ref().unwrap().global.actuation == 2010);
+    open(&mut h, Page::Home);
+    click(&mut h, "Select other device");
+    until(&mut h, "keyboard gone", |a| a.state.is_none() && !a.snap_on);
+    click(&mut h, "Try it without a keyboard");
+    until(&mut h, "snap tap by itself", |a| a.state.is_some() && a.snap_on);
+    open(&mut h, Page::Performance);
+    click(&mut h, "Advanced Settings");
+    h.get_by_label("Snap tap for this keyboard").click();
+    until(&mut h, "snap tap off", |a| !a.snap_on);
+    assert!(h.state().prefs.snap_keyboards.is_empty());
 }
 
 /// Every page has to work in the smallest window too.

@@ -161,6 +161,19 @@ unsafe extern "system" fn hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     }
 }
 
+/// For key `k` of [`NAMES`]: is it held, and does Windows see it as pressed.
+pub fn key(k: usize) -> (bool, bool) {
+    (HELD.load(Relaxed) & (1 << k) != 0, SENT.load(Relaxed) & (1 << k) != 0)
+}
+
+/// When snap tap should be on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rule {
+    pub always: bool,
+    /// Keyboards that turn it on while they are plugged in.
+    pub keyboards: std::collections::BTreeSet<String>,
+}
+
 /// Snap tap is on for as long as this exists.
 pub struct SnapTap {
     thread_id: u32,
@@ -200,11 +213,6 @@ impl SnapTap {
         });
         let thread_id = started.recv().ok()??;
         Some(SnapTap { thread_id, thread: Some(thread) })
-    }
-
-    /// For key `k` of [`NAMES`]: is it held, and does Windows see it as pressed.
-    pub fn key(&self, k: usize) -> (bool, bool) {
-        (HELD.load(Relaxed) & (1 << k) != 0, SENT.load(Relaxed) & (1 << k) != 0)
     }
 }
 
@@ -383,7 +391,7 @@ mod tests {
             swap.push(timed(D, true, 2));
             let order: Vec<_> = SEEN.lock().unwrap().iter().map(|e| (e.0, e.1)).collect();
             assert_eq!(order, [(A, false), (D, true)]);
-            assert_eq!((snap.key(A), snap.key(D)), ((true, false), (true, true)));
+            assert_eq!((key(A), key(D)), ((true, false), (true, true)));
             swap.push(timed(D, false, 2));
             let order: Vec<_> = SEEN.lock().unwrap().iter().map(|e| (e.0, e.1)).collect();
             assert_eq!(order, [(D, false), (A, true)]);

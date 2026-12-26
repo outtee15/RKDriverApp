@@ -48,13 +48,20 @@ Close the web driver first: two programs changing the same keyboard get in each 
 
 Key maps, travel, lighting and advanced keys are stored on the keyboard, in the selected profile.
 Macros are stored in `%APPDATA%\RK Driver\macros.json`, because the keyboard cannot return them.
-The light or dark choice is stored beside them in `settings.json`.
+The light or dark choice and the snap tap switches are stored beside them in `settings.json`.
 
 ## WASD snap tap
 
 Hold A and press D (or W and S) and the key pressed last counts; let go of it and the first one counts again. This runs
 on the PC, so it works with every keyboard, supported or not. It is off until you turn it on, and works while RK Driver
-is open, also when minimized.
+is open, also when minimized. There are two switches:
+
+- **WASD Snap Tap** page: on for every keyboard.
+- **Performance Settings > Advanced Settings**: remembered for the connected RK keyboard. It turns on by itself whenever
+  that keyboard is plugged in, and off when it is unplugged. While it is on, WASD on any other connected keyboard follows
+  it too, because Windows does not tell the app which keyboard a key press came from.
+
+A keyboard is recognised by a checksum of its model and serial number. Only the checksum is saved, in `settings.json`.
 
 Delay measured on one Windows 11 PC, for made-up key events: about 0.02 ms more for a key press and 0.04 ms when
 switching sides. Nothing is added while it is off. To measure your own PC:

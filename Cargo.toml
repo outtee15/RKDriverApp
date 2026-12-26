@@ -3,7 +3,7 @@ members = [".", "protocol", "install", "setup"]
 
 [package]
 name = "rk-driver"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 description = "Unofficial native Windows driver for Royal Kludge magnetic keyboards"
 

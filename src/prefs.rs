@@ -1,5 +1,6 @@
 //! Choices about the app itself, kept on this PC beside the macro library.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,9 +17,20 @@ pub enum Look {
 #[serde(default)]
 pub struct Prefs {
     pub look: Look,
+    /// Snap tap with every keyboard.
     pub snap_tap: bool,
+    /// Snap tap only while one of these is plugged in, by [`keyboard_id`].
+    pub snap_keyboards: BTreeSet<String>,
     #[serde(skip)]
     path: Option<PathBuf>,
+}
+
+/// Recognises one keyboard again: a checksum (FNV-1a) of its model and its own serial
+/// number, so that the number itself is not written to disk.
+pub fn keyboard_id(pid: u16, serial: &str) -> String {
+    let text = format!("{:04x}:{pid:04x}:{}", rk_protocol::models::VID, serial.trim());
+    let sum = text.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01B3));
+    format!("{sum:016x}")
 }
 
 impl Prefs {
@@ -50,6 +62,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keyboards_are_told_apart() {
+        let id = keyboard_id(5638, "SERIAL-1");
+        assert_eq!(id, "9f7055d77b695253", "saved settings depend on this never changing");
+        assert_eq!(id, keyboard_id(5638, " SERIAL-1 "));
+        assert_ne!(id, keyboard_id(5638, "SERIAL-2"));
+        assert_ne!(id, keyboard_id(5637, "SERIAL-1"));
+    }
+
+    #[test]
     fn look_survives_a_restart_and_a_damaged_file() {
         let dir = std::env::temp_dir().join(format!("rk-prefs-{}", std::process::id()));
         let path = dir.join("settings.json");
@@ -57,9 +78,10 @@ mod tests {
         assert_eq!(p.look, Look::Light);
         for look in [Look::Dark, Look::System, Look::Light, Look::Dark] {
             (p.look, p.snap_tap) = (look, !p.snap_tap);
+            p.snap_keyboards.insert(keyboard_id(5638, &format!("{look:?}")));
             p.save().unwrap();
             let read = Prefs::load(Some(path.clone()));
-            assert_eq!((read.look, read.snap_tap), (look, p.snap_tap));
+            assert_eq!((read.look, read.snap_tap, &read.snap_keyboards), (look, p.snap_tap, &p.snap_keyboards));
         }
         std::fs::write(&path, "garbage").unwrap();
         assert_eq!(Prefs::load(Some(path)).look, Look::Light);
