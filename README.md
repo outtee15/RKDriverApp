@@ -43,13 +43,31 @@ Close the web driver first: two programs changing the same keyboard get in each 
 | Advanced Keys | DKS, MT, TGL, MPT, END, SOCD, macros, key test |
 | Macro Manager | Record, edit, import and export (`.rk` files, same format as the site) |
 | Lighting | 20 effects, static color, a color per key |
+| WASD Snap Tap | Last pressed key wins for A/D and W/S, on any keyboard |
 | Settings | Light mode, dark mode or match Windows, keyboard info, factory reset |
 
 Key maps, travel, lighting and advanced keys are stored on the keyboard, in the selected profile.
 Macros are stored in `%APPDATA%\RK Driver\macros.json`, because the keyboard cannot return them.
 The light or dark choice is stored beside them in `settings.json`.
 
+## WASD snap tap
+
+Hold A and press D (or W and S) and the key pressed last counts; let go of it and the first one counts again. This runs
+on the PC, so it works with every keyboard, supported or not. It is off until you turn it on, and works while RK Driver
+is open, also when minimized.
+
+Delay measured on one Windows 11 PC, for made-up key events: about 0.02 ms more for a key press and 0.04 ms when
+switching sides. Nothing is added while it is off. To measure your own PC:
+`cargo test -p rk-driver snap_tap_with_real_events -- --ignored --nocapture`
+
+**Some games forbid this.** Counter-Strike 2 kicks players for it on official servers, and anti-cheat programs may object
+to key presses made by software. Check the rules of your game first. RK magnetic keyboards can do the same inside the
+keyboard, with no work for the PC: **Advanced Keys**, then **SOCD**.
+
 ## Supported keyboards
+
+These are the keyboards the app can set up. Snap tap works with all others too.
+
 
 The magnetic models that use the site's "SparkLink" protocol (USB vendor `1CA2`):
 C61, C68, C84, C87, C96, C98, M75HE, X87 and their regional versions; see `protocol/src/models.rs`.
@@ -59,7 +77,7 @@ and are not supported.
 ## Differences from the site
 
 - No firmware flashing. The button opens the official site.
-- Dark mode, which the site does not have.
+- Dark mode and WASD snap tap for any keyboard, which the site does not have.
 - English only.
 - Values are read back after every change, and a failed change is reported.
 - Some faults of the site are not copied. For example, it stores the global actuation point ten times too small.

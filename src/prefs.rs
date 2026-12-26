@@ -16,6 +16,7 @@ pub enum Look {
 #[serde(default)]
 pub struct Prefs {
     pub look: Look,
+    pub snap_tap: bool,
     #[serde(skip)]
     path: Option<PathBuf>,
 }
@@ -55,9 +56,10 @@ mod tests {
         let mut p = Prefs::load(Some(path.clone()));
         assert_eq!(p.look, Look::Light);
         for look in [Look::Dark, Look::System, Look::Light, Look::Dark] {
-            p.look = look;
+            (p.look, p.snap_tap) = (look, !p.snap_tap);
             p.save().unwrap();
-            assert_eq!(Prefs::load(Some(path.clone())).look, look);
+            let read = Prefs::load(Some(path.clone()));
+            assert_eq!((read.look, read.snap_tap), (look, p.snap_tap));
         }
         std::fs::write(&path, "garbage").unwrap();
         assert_eq!(Prefs::load(Some(path)).look, Look::Light);

@@ -104,6 +104,22 @@ fn dark_mode_can_be_chosen_and_stays_readable() {
     shot(&mut h, "dark-dks");
 }
 
+#[test]
+fn snap_tap_works_without_a_supported_keyboard() {
+    let mut h = start(false);
+    h.run_steps(3);
+    click(&mut h, "WASD snap tap for any keyboard");
+    assert!(h.state().page == Page::SnapTap && h.state().snap.is_none());
+    for on in [true, false, true] {
+        h.get_by_label("Snap tap").click();
+        h.run_steps(3);
+        assert_eq!((h.state().snap.is_some(), h.state().prefs.snap_tap), (on, on));
+    }
+    shot(&mut h, "snap");
+    open(&mut h, Page::Settings);
+    assert!(h.state().snap.is_some(), "stays on when leaving the page");
+}
+
 /// Every page has to work in the smallest window too.
 #[test]
 fn smallest_window() {

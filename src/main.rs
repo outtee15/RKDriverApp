@@ -11,6 +11,7 @@ mod macros;
 mod pages;
 mod prefs;
 mod recorder;
+mod snap;
 mod theme;
 #[cfg(test)]
 mod ui_tests;

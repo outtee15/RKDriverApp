@@ -4,6 +4,7 @@ use crate::link::{Command, Event, Link, Source};
 use crate::macros::Library;
 use crate::prefs::{Look, Prefs};
 use crate::recorder::Recorder;
+use crate::snap::SnapTap;
 use crate::{board, keys, pages, theme};
 use eframe::egui::{self, *};
 use rk_protocol::transport::Found;
@@ -20,16 +21,18 @@ pub enum Page {
     Advanced,
     Macros,
     Lighting,
+    SnapTap,
     Settings,
 }
 
-pub const NAV: [(Page, &str); 7] = [
+pub const NAV: [(Page, &str); 8] = [
     (Page::Home, "Home"),
     (Page::Keys, "Key Settings"),
     (Page::Performance, "Performance Settings"),
     (Page::Advanced, "Advanced Keys"),
     (Page::Macros, "Macro Manager"),
     (Page::Lighting, "Lighting Mode"),
+    (Page::SnapTap, "WASD Snap Tap"),
     (Page::Settings, "Settings"),
 ];
 
@@ -60,6 +63,7 @@ pub struct App {
     pub prefs: Prefs,
     pub ask: Option<Ask>,
     pub recorder: Option<Recorder>,
+    pub snap: Option<SnapTap>,
     pub keys: pages::keys::View,
     pub perf: pages::performance::View,
     pub adv: pages::advanced::View,
@@ -89,6 +93,7 @@ impl App {
             prefs,
             ask: None,
             recorder: None,
+            snap: None,
             keys: Default::default(),
             perf: Default::default(),
             adv: Default::default(),
@@ -103,6 +108,9 @@ impl App {
         };
         if let Some(w) = library.1 {
             app.error(ctx, w);
+        }
+        if app.prefs.snap_tap {
+            app.set_snap(ctx, true);
         }
         if demo {
             app.connect(Source::Demo);
@@ -139,6 +147,17 @@ impl App {
         self.prefs.look = look;
         ctx.set_theme(preference(look));
         ctx.request_repaint();
+        if let Err(e) = self.prefs.save() {
+            self.error(ctx, e);
+        }
+    }
+
+    pub fn set_snap(&mut self, ctx: &Context, on: bool) {
+        self.snap = on.then(SnapTap::start).flatten();
+        if on && self.snap.is_none() {
+            self.error(ctx, "Windows did not allow snap tap to start.");
+        }
+        self.prefs.snap_tap = self.snap.is_some();
         if let Err(e) = self.prefs.save() {
             self.error(ctx, e);
         }
@@ -282,7 +301,7 @@ impl App {
             }))
             .show(ui, |ui| self.header(ui));
         let connected = self.state.clone();
-        if connected.is_some() || matches!(self.page, Page::Macros | Page::Settings) {
+        if connected.is_some() || matches!(self.page, Page::Macros | Page::SnapTap | Page::Settings) {
             Panel::left("nav")
                 .exact_size(70.0)
                 .resizable(false)
@@ -294,6 +313,7 @@ impl App {
             (Page::Home, None) => self.landing(ui),
             (Page::Home, Some(s)) => self.home(ui, &s),
             (Page::Macros, _) => pages::macros::show(self, ui),
+            (Page::SnapTap, _) => pages::snap::show(self, ui),
             (Page::Settings, s) => pages::settings::show(self, ui, s.as_deref()),
             (Page::Keys, Some(s)) => pages::keys::show(self, ui, &s),
             (Page::Performance, Some(s)) => pages::performance::show(self, ui, &s),
@@ -360,16 +380,18 @@ impl App {
             });
             r.clicked()
         };
-        for (page, title) in &NAV[..6] {
-            if (self.state.is_some() || matches!(page, Page::Home | Page::Macros)) && item(self, ui, *page, title) {
+        for (page, title) in &NAV[..7] {
+            if (self.state.is_some() || matches!(page, Page::Home | Page::Macros | Page::SnapTap))
+                && item(self, ui, *page, title)
+            {
                 go = Some(*page);
             }
             ui.add_space(6.0);
         }
         ui.with_layout(egui::Layout::bottom_up(Align::Min), |ui| {
             ui.add_space(12.0);
-            if item(self, ui, NAV[6].0, NAV[6].1) {
-                go = Some(NAV[6].0);
+            if item(self, ui, NAV[7].0, NAV[7].1) {
+                go = Some(NAV[7].0);
             }
         });
         if let Some(p) = go {
@@ -406,6 +428,9 @@ impl App {
                 ui.add_space(6.0);
                 if ui.add(Button::new("Try it without a keyboard").frame(false)).clicked() {
                     self.connect(Source::Demo);
+                }
+                if ui.add(Button::new("WASD snap tap for any keyboard").frame(false)).clicked() {
+                    self.go(Page::SnapTap);
                 }
             }
             ui.add_space(30.0);
@@ -764,6 +789,12 @@ fn icon(p: &Painter, c: Pos2, page: Page, color: Color32) {
             line(&[(-2.5, 6.0), (2.5, 6.0)]);
             line(&[(-1.5, 8.8), (1.5, 8.8)]);
             line(&[(0.0, -2.0), (0.0, 3.0)]);
+        }
+        Page::SnapTap => {
+            p.rect_stroke(frame, 3, s, StrokeKind::Middle);
+            line(&[(-4.0, -4.5), (-8.5, 0.0), (-4.0, 4.5)]);
+            line(&[(4.0, -4.5), (8.5, 0.0), (4.0, 4.5)]);
+            line(&[(0.0, -6.0), (0.0, 6.0)]);
         }
         Page::Settings => {
             let hex: Vec<_> = (0..6)

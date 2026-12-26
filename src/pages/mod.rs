@@ -4,6 +4,7 @@ pub mod lighting;
 pub mod macros;
 pub mod performance;
 pub mod settings;
+pub mod snap;
 
 use crate::app::App;
 use crate::keys::{PALETTE, describe, palette_name};
