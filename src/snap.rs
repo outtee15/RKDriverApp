@@ -24,6 +24,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 /// Places of the keys on the keyboard, so other layouts keep the same four keys.
 /// Opposites are two apart: W-S and A-D.
+#[cfg(not(test))]
 const SCANCODES: [u16; 4] = [0x11, 0x1E, 0x1F, 0x20];
 pub const NAMES: [&str; 4] = ["W", "A", "S", "D"];
 #[cfg(not(test))]
@@ -293,11 +294,10 @@ mod tests {
 
     const TEST_MARK: usize = 0x524B_5445;
     /// F21 to F24 instead of WASD, so real typing and these tests cannot meet.
-    static STAND_INS: AtomicBool = AtomicBool::new(false);
     static SWALLOW: AtomicBool = AtomicBool::new(true);
 
     pub fn codes() -> &'static [u16; 4] {
-        if STAND_INS.load(Relaxed) { &[0x6C, 0x6D, 0x6E, 0x76] } else { &SCANCODES }
+        &[0x6C, 0x6D, 0x6E, 0x76]
     }
 
     /// Whether to leave the event alone, and whether to ask Windows about missed releases.
@@ -361,7 +361,6 @@ mod tests {
     #[test]
     #[ignore = "puts real key events through Windows"]
     fn snap_tap_with_real_events() {
-        STAND_INS.store(true, Relaxed);
         let (ready, started) = std::sync::mpsc::channel();
         let watcher = std::thread::spawn(move || unsafe {
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);

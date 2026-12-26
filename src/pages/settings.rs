@@ -31,6 +31,23 @@ fn body(app: &mut App, ui: &mut Ui, s: Option<&State>) {
         }
     });
     ui.add_space(12.0);
+    ui.label(theme::heading("When you close the window"));
+    ui.horizontal(|ui| {
+        let mut on = app.prefs.tray;
+        if theme::switch(ui, &mut on, "Keep snap tap running in the system tray").changed() {
+            app.set_tray(ui.ctx(), on);
+        }
+        ui.label("Keep snap tap running in the system tray");
+    });
+    let what = if app.prefs.tray && !app.prefs.has_snap_tap() {
+        "Snap tap is off everywhere, so closing the window still closes the app. Turn it on first, on the WASD Snap Tap \
+         page or for one keyboard under Performance Settings."
+    } else {
+        "Only snap tap stays on, as an icon near the clock. Click the icon to open RK Driver again, or right-click it to \
+         exit. Windows may put it behind the small arrow."
+    };
+    ui.add(Label::new(theme::small(what)).wrap());
+    ui.add_space(12.0);
     ui.label(theme::heading("Keyboard info"));
     Frame::new().fill(theme::lavender()).corner_radius(6).inner_margin(16).show(ui, |ui| {
         ui.set_width(ui.available_width());

@@ -26,6 +26,8 @@ pub enum Command {
     Watch(Option<bool>),
     Calibrate(bool),
     SnapTap(Rule),
+    /// Look for keyboards now, and for a few seconds more as they start up.
+    Look,
 }
 
 pub enum Event {
@@ -54,6 +56,15 @@ pub struct Link {
 impl Link {
     /// `wake` is called whenever an event is waiting.
     pub fn start(wake: impl Fn() + Send + 'static) -> Self {
+        Self::new(wake, None)
+    }
+
+    /// Only looks for keyboards after [`Command::Look`], and otherwise sleeps.
+    pub fn on_demand(wake: impl Fn() + Send + 'static) -> Self {
+        Self::new(wake, Some(0))
+    }
+
+    fn new(wake: impl Fn() + Send + 'static, looks: Option<u8>) -> Self {
         let (tx, commands) = channel();
         let (events, rx) = channel();
         let thread = std::thread::spawn(move || {
@@ -67,6 +78,7 @@ impl Link {
                 rule: Rule::default(),
                 snap: None,
                 plugged: HashMap::new(),
+                looks,
             }
             .run(commands)
         });
@@ -118,6 +130,8 @@ struct Worker {
     rule: Rule,
     snap: Option<SnapTap>,
     plugged: HashMap<std::ffi::CString, Plugged>,
+    /// How many more times to look for keyboards; `None` is for ever.
+    looks: Option<u8>,
 }
 
 /// A keyboard that is plugged in, whether or not the user has selected it.
@@ -127,7 +141,11 @@ struct Plugged {
     tries: u8,
 }
 
+/// One more than a silent keyboard is asked.
+const LOOKS: u8 = 6;
 const SCAN_EVERY: Duration = Duration::from_millis(1000);
+/// Commands still arrive at once.
+const ASLEEP: Duration = Duration::from_secs(24 * 3600);
 const FRAME: Duration = Duration::from_millis(25);
 
 impl Worker {
@@ -142,12 +160,14 @@ impl Worker {
         let mut done = 0;
         loop {
             let now = Instant::now();
-            if now >= next_scan {
+            if self.looks != Some(0) && now >= next_scan {
                 self.scan(&mut api);
                 next_scan = Instant::now() + SCAN_EVERY;
+                self.looks = self.looks.map(|n| n - 1);
             }
             let wait = match (self.watch, &self.conn) {
                 (Some(_), Some(_)) => FRAME,
+                _ if self.looks == Some(0) => ASLEEP,
                 _ => next_scan.saturating_duration_since(Instant::now()),
             };
             let mut dirty = false;
@@ -318,6 +338,10 @@ impl Worker {
                 self.update_snap();
                 true
             }
+            Command::Look => {
+                self.looks = self.looks.map(|_| LOOKS);
+                false
+            }
             Command::Watch(w) => {
                 self.watch = w;
                 true
@@ -353,6 +377,15 @@ impl Worker {
 mod tests {
     use super::*;
 
+    #[test]
+    fn on_demand_looks_only_when_told() {
+        let mut l = Link::on_demand(|| {});
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(l.poll().is_none(), "asleep");
+        l.send(Command::Look);
+        wait(&l, |e| matches!(e, Event::Devices(_)).then_some(()));
+    }
+
     /// Run by hand with a keyboard attached. Only asks it who it is.
     #[test]
     #[ignore = "needs a real keyboard"]
@@ -362,8 +395,14 @@ mod tests {
         let who = || keyboard_id(f.pid, &Keyboard::new(transport::open(&api, &f).unwrap()).info().unwrap().serial);
         let id = who();
         assert_eq!(id, who(), "the same keyboard has the same id");
-        let mut l = Link::start(|| {});
         let snap = |l: &Link| wait(l, |e| if let Event::SnapTap(s) = e { Some(s) } else { None });
+        // As in the system tray.
+        let mut l = Link::on_demand(|| {});
+        l.send(Command::SnapTap(Rule { always: false, keyboards: [id.clone()].into() }));
+        l.send(Command::Look);
+        assert_eq!(snap(&l), Some(true));
+        drop(l);
+        let mut l = Link::start(|| {});
         l.send(Command::SnapTap(Rule { always: false, keyboards: [id].into() }));
         assert_eq!(snap(&l), Some(true));
         l.send(Command::SnapTap(Rule { always: false, keyboards: [keyboard_id(f.pid, "another one")].into() }));

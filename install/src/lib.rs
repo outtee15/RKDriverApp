@@ -2,15 +2,58 @@
 //! Needs no administrator rights: everything lives in the user's own folders.
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::*;
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, GetWindowThreadProcessId, PostMessageW, RegisterWindowMessageW,
+};
 use windows::core::{GUID, HSTRING, Interface, PCWSTR, PWSTR};
 
 pub const EXE: &str = "rk-driver.exe";
 pub const SITE: &str = "https://github.com/outtee15/rk-driver-unofficial";
 const LINK: &str = "RK Driver.lnk";
 const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RKDriverUnofficial";
+
+/// Window class of the copy in the system tray, and the message that ends it.
+pub const TRAY_CLASS: &str = "RKDriverUnofficialTray";
+pub const TRAY_STOP: &str = "RKDriverUnofficialTrayStop";
+
+fn tray() -> Option<HWND> {
+    // SAFETY: the string outlives the call.
+    unsafe { FindWindowW(&HSTRING::from(TRAY_CLASS), None).ok() }
+}
+
+pub fn tray_runs() -> bool {
+    tray().is_some()
+}
+
+/// Ends the copy in the system tray and waits until it is gone. Says whether there was one.
+pub fn stop_tray() -> bool {
+    let Some(window) = tray() else { return false };
+    // SAFETY: the process handle is closed once; posting to a window that went away just fails.
+    unsafe {
+        let mut id = 0;
+        GetWindowThreadProcessId(window, Some(&mut id));
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, false, id);
+        let _ = PostMessageW(Some(window), RegisterWindowMessageW(&HSTRING::from(TRAY_STOP)), WPARAM(0), LPARAM(0));
+        if let Ok(p) = process {
+            WaitForSingleObject(p, 4000);
+            let _ = CloseHandle(p);
+        } else {
+            // One that runs as administrator cannot be watched, only seen to be gone.
+            for _ in 0..80 {
+                if tray().is_none() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+    }
+    true
+}
 
 /// The folders used, and the registry key for "Installed apps".
 pub struct Places {
@@ -61,7 +104,7 @@ impl Places {
         std::fs::create_dir_all(&self.dir).with_context(|| format!("Could not create {}", self.dir.display()))?;
         let new = self.dir.join("rk-driver.new");
         std::fs::write(&new, app).with_context(|| format!("Could not write to {}", self.dir.display()))?;
-        if let Err(e) = std::fs::rename(&new, self.exe()) {
+        if let Err(e) = replace(&new, &self.exe()) {
             let _ = std::fs::remove_file(&new);
             if e.kind() == std::io::ErrorKind::PermissionDenied {
                 bail!("RK Driver is open. Close it, then try again.");
@@ -140,6 +183,19 @@ impl Places {
         // SAFETY: plain call with a valid string.
         unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(&self.key)).ok()? };
         Ok(())
+    }
+}
+
+/// Windows keeps a program's file in use for a moment after the program has ended.
+fn replace(new: &Path, old: &Path) -> std::io::Result<()> {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    loop {
+        match std::fs::rename(new, old) {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && std::time::Instant::now() < end => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            r => return r,
+        }
     }
 }
 
@@ -230,6 +286,23 @@ mod tests {
         assert!(p.desktop_link().exists(), "an update keeps the desktop shortcut");
         p.uninstall().unwrap();
         assert!(!p.dir.exists() && !p.start_link().exists() && !p.desktop_link().exists() && !key_exists(&p));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn waits_for_a_program_that_is_just_ending() {
+        let (root, p) = places("busy");
+        let ping = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32\\PING.EXE");
+        p.install(&std::fs::read(ping).unwrap(), "1", false).unwrap();
+        let run = |n: &str| {
+            let quiet = std::process::Stdio::null();
+            std::process::Command::new(p.exe()).args(["-n", n, "127.0.0.1"]).stdout(quiet).spawn().unwrap()
+        };
+        let mut short = run("2");
+        p.install(b"new", "2", false).unwrap();
+        assert_eq!(std::fs::read(p.exe()).unwrap(), b"new");
+        short.wait().unwrap();
+        p.uninstall().unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -47,7 +47,13 @@ fn body(app: &mut App, ui: &mut Ui) {
     ui.add_space(8.0);
     ui.label(theme::heading("Good to know"));
     for t in [
-        "It works while RK Driver is open, also when minimized. Closing the app turns it off until you open it again.",
+        if app.prefs.tray {
+            "It works while RK Driver is open or in the system tray. To turn it off, use the switch above, or right-click \
+             the icon near the clock and exit."
+        } else {
+            "It works while RK Driver is open, also when minimized. To keep it running after you close the window, turn on \
+             the system tray under Settings."
+        },
         "Some games forbid snap tap. Counter-Strike 2 kicks players for it on official servers, and anti-cheat programs \
          may object to key presses made by software. Check the rules of your game first.",
         "In a game that runs as administrator, RK Driver has to run as administrator too.",

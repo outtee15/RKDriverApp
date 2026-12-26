@@ -12,7 +12,14 @@ fn install(desktop: bool) -> Result<Places, String> {
         return Err("This setup was built without the app. Use tools\\build-setup.ps1.".into());
     }
     let p = Places::of_user().map_err(|e| format!("{e:#}"))?;
-    p.install(APP, VERSION, desktop).map_err(|e| format!("{e:#}"))?;
+    // Snap tap in the system tray would keep the old file in use. It goes on afterwards,
+    // with the old version if the update failed.
+    let tray = rk_install::stop_tray();
+    let r = p.install(APP, VERSION, desktop).map_err(|e| format!("{e:#}"));
+    if tray {
+        let _ = Command::new(p.exe()).arg("--tray").current_dir(&p.dir).spawn();
+    }
+    r?;
     Ok(p)
 }
 

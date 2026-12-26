@@ -122,6 +122,23 @@ fn snap_tap_works_without_a_supported_keyboard() {
 }
 
 #[test]
+fn staying_in_the_tray_can_be_chosen() {
+    let mut h = start(true);
+    open(&mut h, Page::Settings);
+    h.get_by_role_and_label(Role::CheckBox, "Keep snap tap running in the system tray").click();
+    h.run_steps(3);
+    assert!(h.state().prefs.tray && !h.state().prefs.keeps_running());
+    h.get_by_label_contains("Snap tap is off everywhere");
+    h.state_mut().prefs.snap_tap = true;
+    h.run_steps(3);
+    assert!(h.state().prefs.keeps_running());
+    h.get_by_label_contains("Only snap tap stays on");
+    shot(&mut h, "settings-tray");
+    open(&mut h, Page::SnapTap);
+    h.get_by_label_contains("in the system tray");
+}
+
+#[test]
 fn snap_tap_is_remembered_for_one_keyboard() {
     let mut h = start(true);
     open(&mut h, Page::Performance);

@@ -177,6 +177,14 @@ impl App {
         self.snap_changed(ctx);
     }
 
+    /// Whether snap tap goes on in the system tray after the window closes.
+    pub fn set_tray(&mut self, ctx: &Context, on: bool) {
+        self.prefs.tray = on;
+        if let Err(e) = self.prefs.save() {
+            self.error(ctx, e);
+        }
+    }
+
     fn snap_changed(&mut self, ctx: &Context) {
         self.send_snap_rule();
         if let Err(e) = self.prefs.save() {

@@ -2378,7 +2378,7 @@ dependencies = [
 
 [[package]]
 name = "rk-driver"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "eframe",
@@ -2395,7 +2395,7 @@ dependencies = [
 
 [[package]]
 name = "rk-driver-setup"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "eframe",
  "rk-install",
@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "rk-install"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "windows",

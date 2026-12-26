@@ -21,6 +21,8 @@ pub struct Prefs {
     pub snap_tap: bool,
     /// Snap tap only while one of these is plugged in, by [`keyboard_id`].
     pub snap_keyboards: BTreeSet<String>,
+    /// Keep snap tap running in the system tray when the window closes.
+    pub tray: bool,
     #[serde(skip)]
     path: Option<PathBuf>,
 }
@@ -43,6 +45,15 @@ impl Prefs {
         let text = path.as_deref().and_then(|p| std::fs::read_to_string(p).ok());
         let read = text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         Prefs { path, ..read }
+    }
+
+    /// Whether anything is left to do once the window is closed.
+    pub fn keeps_running(&self) -> bool {
+        self.tray && self.has_snap_tap()
+    }
+
+    pub fn has_snap_tap(&self) -> bool {
+        self.snap_tap || !self.snap_keyboards.is_empty()
     }
 
     pub fn save(&self) -> Result<(), String> {
@@ -71,6 +82,18 @@ mod tests {
     }
 
     #[test]
+    fn stays_in_the_tray_only_with_snap_tap() {
+        let mut p = Prefs { tray: true, ..Default::default() };
+        assert!(!p.keeps_running());
+        p.snap_keyboards.insert("one".into());
+        assert!(p.keeps_running());
+        p = Prefs { snap_tap: true, ..Default::default() };
+        assert!(!p.keeps_running(), "off unless chosen");
+        p.tray = true;
+        assert!(p.keeps_running());
+    }
+
+    #[test]
     fn look_survives_a_restart_and_a_damaged_file() {
         let dir = std::env::temp_dir().join(format!("rk-prefs-{}", std::process::id()));
         let path = dir.join("settings.json");
@@ -79,8 +102,10 @@ mod tests {
         for look in [Look::Dark, Look::System, Look::Light, Look::Dark] {
             (p.look, p.snap_tap) = (look, !p.snap_tap);
             p.snap_keyboards.insert(keyboard_id(5638, &format!("{look:?}")));
+            p.tray = p.snap_tap;
             p.save().unwrap();
             let read = Prefs::load(Some(path.clone()));
+            assert_eq!(read.tray, p.tray);
             assert_eq!((read.look, read.snap_tap, &read.snap_keyboards), (look, p.snap_tap, &p.snap_keyboards));
         }
         std::fs::write(&path, "garbage").unwrap();

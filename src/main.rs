@@ -13,6 +13,7 @@ mod prefs;
 mod recorder;
 mod snap;
 mod theme;
+mod tray;
 #[cfg(test)]
 mod ui_tests;
 
@@ -23,6 +24,13 @@ fn main() -> eframe::Result {
     if has("--uninstall") {
         std::process::exit(uninstall(has("--quiet")));
     }
+    if has("--tray") {
+        tray::run(&prefs::Prefs::load(prefs::Prefs::default_path()));
+        return Ok(());
+    }
+    // From here on the window looks after snap tap.
+    let open = tray::WindowOpen::mark();
+    rk_install::stop_tray();
     let demo = has("--demo");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -50,6 +58,8 @@ fn main() -> eframe::Result {
             .set_description(format!("The window could not be opened: {e}"))
             .show();
     }
+    drop(open);
+    tray::take_over(&prefs::Prefs::load(prefs::Prefs::default_path()));
     r
 }
 
@@ -75,6 +85,7 @@ fn uninstall(quiet: bool) -> i32 {
         if !quiet && say(rfd::MessageLevel::Info, ask, rfd::MessageButtons::YesNo) != rfd::MessageDialogResult::Yes {
             return Ok(false);
         }
+        rk_install::stop_tray();
         places.uninstall()?;
         Ok(true)
     };

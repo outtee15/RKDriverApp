@@ -44,22 +44,26 @@ Close the web driver first: two programs changing the same keyboard get in each 
 | Macro Manager | Record, edit, import and export (`.rk` files, same format as the site) |
 | Lighting | 20 effects, static color, a color per key |
 | WASD Snap Tap | Last pressed key wins for A/D and W/S, on any keyboard |
-| Settings | Light mode, dark mode or match Windows, keyboard info, factory reset |
+| Settings | Light mode, dark mode or match Windows, snap tap in the system tray, keyboard info, factory reset |
 
 Key maps, travel, lighting and advanced keys are stored on the keyboard, in the selected profile.
 Macros are stored in `%APPDATA%\RK Driver\macros.json`, because the keyboard cannot return them.
-The light or dark choice and the snap tap switches are stored beside them in `settings.json`.
+The light or dark choice and the snap tap and tray switches are stored beside them in `settings.json`.
 
 ## WASD snap tap
 
 Hold A and press D (or W and S) and the key pressed last counts; let go of it and the first one counts again. This runs
 on the PC, so it works with every keyboard, supported or not. It is off until you turn it on, and works while RK Driver
-is open, also when minimized. There are two switches:
+is open, also when minimized, or in the system tray (see below). There are two switches:
 
 - **WASD Snap Tap** page: on for every keyboard.
 - **Performance Settings > Advanced Settings**: remembered for the connected RK keyboard. It turns on by itself whenever
   that keyboard is plugged in, and off when it is unplugged. While it is on, WASD on any other connected keyboard follows
   it too, because Windows does not tell the app which keyboard a key press came from.
+
+To keep it running after you close the window, turn on **Settings > Keep snap tap running in the system tray**. Only snap
+tap stays, in a small process of its own without the window or its graphics. Click the icon near the clock to open RK
+Driver again, or right-click it to exit. It does not start with Windows by itself.
 
 A keyboard is recognised by a checksum of its model and serial number. Only the checksum is saved, in `settings.json`.
 
