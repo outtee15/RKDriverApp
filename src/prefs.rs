@@ -23,6 +23,8 @@ pub struct Prefs {
     pub snap_keyboards: BTreeSet<String>,
     /// Keep snap tap running in the system tray when the window closes.
     pub tray: bool,
+    /// Stay out of the way when Windows starts the app.
+    pub start_minimized: bool,
     #[serde(skip)]
     path: Option<PathBuf>,
 }
@@ -102,10 +104,10 @@ mod tests {
         for look in [Look::Dark, Look::System, Look::Light, Look::Dark] {
             (p.look, p.snap_tap) = (look, !p.snap_tap);
             p.snap_keyboards.insert(keyboard_id(5638, &format!("{look:?}")));
-            p.tray = p.snap_tap;
+            (p.tray, p.start_minimized) = (p.snap_tap, !p.snap_tap);
             p.save().unwrap();
             let read = Prefs::load(Some(path.clone()));
-            assert_eq!(read.tray, p.tray);
+            assert_eq!((read.tray, read.start_minimized), (p.tray, p.start_minimized));
             assert_eq!((read.look, read.snap_tap, &read.snap_keyboards), (look, p.snap_tap, &p.snap_keyboards));
         }
         std::fs::write(&path, "garbage").unwrap();

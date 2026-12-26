@@ -2,7 +2,7 @@
 //! Needs no administrator rights: everything lives in the user's own folders.
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
@@ -15,6 +15,7 @@ use windows::core::{GUID, HSTRING, Interface, PCWSTR, PWSTR};
 pub const EXE: &str = "rk-driver.exe";
 pub const SITE: &str = "https://github.com/outtee15/rk-driver-unofficial";
 const LINK: &str = "RK Driver.lnk";
+const WINDOWS: &str = r"Software\Microsoft\Windows\CurrentVersion";
 const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RKDriverUnofficial";
 
 /// Window class of the copy in the system tray, and the message that ends it.
@@ -61,6 +62,8 @@ pub struct Places {
     pub programs: PathBuf,
     pub desktop: PathBuf,
     pub key: String,
+    /// Where Windows keeps what starts with it; see [`Startup`].
+    pub windows: String,
 }
 
 fn folder(id: &GUID) -> Result<PathBuf> {
@@ -80,6 +83,7 @@ impl Places {
             programs: folder(&FOLDERID_Programs)?,
             desktop: folder(&FOLDERID_Desktop)?,
             key: KEY.into(),
+            windows: WINDOWS.into(),
         })
     }
 
@@ -173,6 +177,11 @@ impl Places {
                 std::fs::remove_file(&link).with_context(|| format!("Could not remove {}", link.display()))?;
             }
         }
+        // Only if it starts this copy.
+        let startup = Startup { windows: self.windows.clone(), exe: exe.clone() };
+        if startup.state() != Starts::Off {
+            startup.set(false)?;
+        }
         let aside = std::env::temp_dir().join(format!("rk-driver-removed-{}.exe", std::process::id()));
         if std::fs::remove_file(&exe).is_err() && exe.exists() {
             std::fs::rename(&exe, &aside).context("Could not remove the app")?;
@@ -183,6 +192,84 @@ impl Places {
         // SAFETY: plain call with a valid string.
         unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(&self.key)).ok()? };
         Ok(())
+    }
+}
+
+/// Whether the app starts when the user signs in to Windows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Starts {
+    Off,
+    On,
+    /// On here, but switched off in the "Startup apps" of Windows, which has the last word.
+    Blocked,
+}
+
+/// The entry for starting with Windows, for the current user only.
+pub struct Startup {
+    /// Registry key, a parameter so that tests stay away from the real one.
+    pub windows: String,
+    pub exe: PathBuf,
+}
+
+const ENTRY: &str = "RKDriverUnofficial";
+/// Tells the app that Windows started it.
+pub const STARTUP_ARG: &str = "--startup";
+
+impl Startup {
+    pub fn of_user() -> Result<Self> {
+        Ok(Startup { windows: WINDOWS.into(), exe: std::env::current_exe()? })
+    }
+
+    fn run_key(&self) -> HSTRING {
+        HSTRING::from(format!(r"{}\Run", self.windows))
+    }
+
+    fn command(&self) -> String {
+        format!("\"{}\" {STARTUP_ARG}", self.exe.display())
+    }
+
+    pub fn state(&self) -> Starts {
+        let mut text = [0u16; 1024];
+        let mut size = size_of_val(&text) as u32;
+        let name = HSTRING::from(ENTRY);
+        // SAFETY: the buffer's size in bytes is passed along with it.
+        let r = unsafe {
+            let out = Some(text.as_mut_ptr().cast());
+            RegGetValueW(HKEY_CURRENT_USER, &self.run_key(), &name, RRF_RT_REG_SZ, None, out, Some(&mut size))
+        };
+        let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+        // An entry for a copy elsewhere is not this one's.
+        if r.is_err() || !String::from_utf16_lossy(&text[..end]).eq_ignore_ascii_case(&self.command()) {
+            return Starts::Off;
+        }
+        let approved = HSTRING::from(format!(r"{}\Explorer\StartupApproved\Run", self.windows));
+        let mut data = [0u8; 64];
+        let mut size = data.len() as u32;
+        // SAFETY: as above.
+        let r = unsafe {
+            let out = Some(data.as_mut_ptr().cast());
+            RegGetValueW(HKEY_CURRENT_USER, &approved, &name, RRF_RT_REG_BINARY, None, out, Some(&mut size))
+        };
+        // Windows writes an odd first byte for entries the user switched off there.
+        if r.is_ok() && data[0] & 1 == 1 { Starts::Blocked } else { Starts::On }
+    }
+
+    pub fn set(&self, on: bool) -> Result<()> {
+        let (key, name) = (self.run_key(), HSTRING::from(ENTRY));
+        let text: Vec<u16> = self.command().encode_utf16().chain([0]).collect();
+        // SAFETY: the text outlives the call and its size in bytes is given.
+        let r = unsafe {
+            if on {
+                let data = Some(text.as_ptr().cast());
+                RegSetKeyValueW(HKEY_CURRENT_USER, &key, &name, REG_SZ.0, data, (text.len() * 2) as u32)
+            } else {
+                RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, &name)
+            }
+        };
+        if !on && r == ERROR_FILE_NOT_FOUND {
+            return Ok(());
+        }
+        r.ok().context("Could not change what starts with Windows")
     }
 }
 
@@ -270,7 +357,9 @@ mod tests {
         let root = std::env::temp_dir().join(format!("rk install {name} {}", std::process::id()));
         std::fs::create_dir_all(root.join("desktop")).unwrap();
         let key = format!(r"Software\RKDriverTest-{name}-{}", std::process::id());
-        let p = Places { dir: root.join("app"), programs: root.join("menu"), desktop: root.join("desktop"), key };
+        let windows = format!(r"{key}-windows");
+        let p =
+            Places { dir: root.join("app"), programs: root.join("menu"), desktop: root.join("desktop"), key, windows };
         (root, p)
     }
 
@@ -287,6 +376,57 @@ mod tests {
         p.uninstall().unwrap();
         assert!(!p.dir.exists() && !p.start_link().exists() && !p.desktop_link().exists() && !key_exists(&p));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn forget(key: &str) {
+        unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(key)).ok().unwrap() };
+    }
+
+    #[test]
+    fn starts_with_windows_until_switched_off_or_removed() {
+        let (root, p) = places("startup");
+        p.install(b"app", "1", false).unwrap();
+        let s = Startup { windows: p.windows.clone(), exe: p.exe() };
+        s.set(false).unwrap();
+        assert_eq!(s.state(), Starts::Off);
+        s.set(true).unwrap();
+        assert_eq!(s.state(), Starts::On);
+        assert_eq!(s.command(), format!("\"{}\" --startup", p.exe().display()), "quoted, as the path has spaces");
+        let other = Startup { windows: p.windows.clone(), exe: root.join("elsewhere.exe") };
+        assert_eq!(other.state(), Starts::Off, "another copy's entry");
+        // What Windows writes when the user switches it off, and on again, in Startup apps.
+        for (first, state) in [(3u8, Starts::Blocked), (2, Starts::On), (3, Starts::Blocked)] {
+            let data = [first, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+            let key = HSTRING::from(format!(r"{}\Explorer\StartupApproved\Run", p.windows));
+            let r = unsafe {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    &key,
+                    &HSTRING::from(ENTRY),
+                    REG_BINARY.0,
+                    Some(data.as_ptr().cast()),
+                    12,
+                )
+            };
+            r.ok().unwrap();
+            assert_eq!(s.state(), state);
+        }
+        p.uninstall().unwrap();
+        assert_eq!(s.state(), Starts::Off, "gone with the app");
+        forget(&p.windows);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The real registry entry of Windows. Leaves everything as it was.
+    #[test]
+    #[ignore = "changes what starts with Windows for a moment"]
+    fn real_startup_entry() {
+        let s = Startup::of_user().unwrap();
+        assert_eq!(s.state(), Starts::Off);
+        s.set(true).unwrap();
+        let on = s.state();
+        s.set(false).unwrap();
+        assert_eq!((on, s.state()), (Starts::On, Starts::Off));
     }
 
     #[test]

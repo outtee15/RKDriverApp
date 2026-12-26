@@ -139,6 +139,76 @@ fn staying_in_the_tray_can_be_chosen() {
 }
 
 #[test]
+fn first_keyboard_opens_by_itself_and_can_be_switched() {
+    use crate::link::Source;
+    use rk_protocol::transport::Found;
+    // Made up, so opening them fails; what matters is which one is tried.
+    let fake = |n: u8| Found {
+        vid: rk_protocol::models::VID,
+        pid: 5638,
+        product: "RK C84".into(),
+        path: std::ffi::CString::new(format!("no such keyboard {n}")).unwrap(),
+    };
+    let tried = |h: &H| match &h.state().source {
+        Some(Source::Usb(f)) => Some(f.path.to_string_lossy().chars().last().unwrap()),
+        _ => None,
+    };
+    let mut h = start(true);
+    h.state_mut().noticed(vec![]);
+    h.state_mut().auto_select = true;
+    h.state_mut().noticed(vec![fake(1), fake(2)]);
+    assert_eq!(h.state().source, Some(Source::Demo), "an open keyboard is not replaced");
+    open(&mut h, Page::Performance);
+    click(&mut h, "Switch keyboard");
+    shot(&mut h, "switcher");
+    click(&mut h, "RK-C84 (2)");
+    until(&mut h, "attempt", |a| a.state.is_none());
+    assert_eq!(h.state().page, Page::Home);
+
+    let mut h = start(false);
+    h.state_mut().noticed(vec![]);
+    h.state_mut().noticed(vec![fake(1)]);
+    assert_eq!(tried(&h), None, "only when wanted");
+    h.state_mut().auto_select = true;
+    h.state_mut().noticed(vec![fake(1)]);
+    assert_eq!(tried(&h), None, "not again after the user let go of it");
+    h.state_mut().noticed(vec![fake(3), fake(1), fake(2)]);
+    assert_eq!(tried(&h), Some('3'), "the first new one");
+}
+
+#[test]
+fn starting_with_windows_can_be_chosen() {
+    let mut h = start(true);
+    let key = format!(r"Software\RKDriverTest-ui-{}", std::process::id());
+    h.state_mut().startup = Some(rk_install::Startup { windows: key.clone(), exe: "C:\\a b\\rk-driver.exe".into() });
+    open(&mut h, Page::Settings);
+    let flip = |h: &mut H, name: &str| {
+        h.get_by_role_and_label(Role::CheckBox, name).click();
+        h.run_steps(3);
+    };
+    let state = |h: &H| h.state().startup.as_ref().unwrap().state();
+    flip(&mut h, "Start minimized");
+    assert!(!h.state().prefs.start_minimized, "needs the first switch");
+    flip(&mut h, "Start RK Driver with Windows");
+    assert_eq!(state(&h), rk_install::Starts::On);
+    h.get_by_label_contains("The window opens after");
+    flip(&mut h, "Start minimized");
+    assert!(h.state().prefs.start_minimized);
+    h.get_by_label_contains("To start as an icon");
+    flip(&mut h, "Keep snap tap running in the system tray");
+    h.get_by_label_contains("because snap tap is off everywhere");
+    h.state_mut().prefs.snap_tap = true;
+    h.run_steps(3);
+    h.get_by_label_contains("Only snap tap starts");
+    shot(&mut h, "settings-startup");
+    flip(&mut h, "Start RK Driver with Windows");
+    assert_eq!(state(&h), rk_install::Starts::Off);
+    let key: Vec<u16> = key.encode_utf16().chain([0]).collect();
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
+    assert_eq!(unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key.as_ptr()) }, 0);
+}
+
+#[test]
 fn snap_tap_is_remembered_for_one_keyboard() {
     let mut h = start(true);
     open(&mut h, Page::Performance);

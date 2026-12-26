@@ -116,6 +116,8 @@ struct Connection {
     source: Source,
     keyboard: Keyboard,
     state: State,
+    /// Something was changed, so the keyboard has something to save.
+    changed: bool,
 }
 
 struct Worker {
@@ -295,7 +297,7 @@ impl Worker {
                 .collect();
             keyboard.write_values(&mut state, &layers)?;
         }
-        Ok(Connection { source, keyboard, state })
+        Ok(Connection { source, keyboard, state, changed: false })
     }
 
     /// Returns whether the interface needs a fresh copy of the state.
@@ -321,6 +323,7 @@ impl Worker {
             }
             Command::Run(job) => {
                 let Some(c) = &mut self.conn else { return false };
+                c.changed = true;
                 if let Err(e) = job(&mut c.keyboard, &mut c.state) {
                     // Show what the keyboard really holds after a failure.
                     match c.keyboard.read_state(c.state.pid) {
@@ -348,6 +351,7 @@ impl Worker {
             }
             Command::Calibrate(on) => {
                 let Some(c) = &mut self.conn else { return false };
+                c.changed = true;
                 match c.keyboard.calibration(on) {
                     Ok(()) => {
                         self.calibrating = on;
@@ -368,7 +372,9 @@ impl Worker {
                 let _ = c.keyboard.calibration(false);
                 self.calibrating = false;
             }
-            let _ = c.keyboard.save();
+            if c.changed {
+                let _ = c.keyboard.save();
+            }
         }
     }
 }

@@ -7,6 +7,7 @@ use crate::recorder::Recorder;
 use crate::snap::Rule;
 use crate::{board, keys, pages, theme};
 use eframe::egui::{self, *};
+use rk_install::Startup;
 use rk_protocol::transport::Found;
 use rk_protocol::{Adv, Key, Keyboard, Live, State, adv_type, models, slot};
 use std::sync::Arc;
@@ -61,6 +62,8 @@ pub struct App {
     pub live: Option<Live>,
     pub library: Library,
     pub prefs: Prefs,
+    /// Starting with Windows; Windows itself remembers it.
+    pub startup: Option<Startup>,
     pub ask: Option<Ask>,
     pub recorder: Option<Recorder>,
     /// Whether snap tap is working right now, for whichever reason.
@@ -71,7 +74,11 @@ pub struct App {
     pub macros: pages::macros::View,
     pub light: pages::lighting::View,
     pub source: Option<Source>,
+    /// Open the first keyboard found without being asked.
+    pub auto_select: bool,
     connecting: bool,
+    /// Failed attempts in a row to open a keyboard.
+    failures: u8,
     /// Keyboard to pick up again after it went away by itself.
     lost: Option<(Found, f64)>,
     devices: Vec<Found>,
@@ -92,6 +99,7 @@ impl App {
             live: None,
             library: library.0,
             prefs,
+            startup: None,
             ask: None,
             recorder: None,
             snap_on: false,
@@ -101,7 +109,9 @@ impl App {
             macros: Default::default(),
             light: Default::default(),
             source: None,
+            auto_select: false,
             connecting: false,
+            failures: 0,
             lost: None,
             devices: vec![],
             watching: None,
@@ -121,6 +131,33 @@ impl App {
         self.source = Some(s.clone());
         self.connecting = true;
         self.link.send(Command::Connect(s));
+    }
+
+    /// Opens another keyboard. The page stays, but nothing chosen on it for the old one does.
+    fn switch(&mut self, s: Source) {
+        self.failures = 0;
+        self.lost = None;
+        self.ask = None;
+        self.live = None;
+        self.keys = Default::default();
+        self.perf = Default::default();
+        self.adv = Default::default();
+        self.light = Default::default();
+        self.connect(s);
+    }
+
+    /// Takes in which keyboards are plugged in, and opens a new one if none is open yet.
+    pub fn noticed(&mut self, found: Vec<Found>) {
+        let new = found.iter().find(|d| !self.devices.contains(d)).cloned();
+        self.devices = found;
+        if let Some(d) = new
+            && self.auto_select
+            && self.state.is_none()
+            && !self.connecting
+            && self.lost.is_none()
+        {
+            self.switch(Source::Usb(d));
+        }
     }
 
     /// Queues a change; the page updates once the keyboard has confirmed it.
@@ -180,6 +217,21 @@ impl App {
     /// Whether snap tap goes on in the system tray after the window closes.
     pub fn set_tray(&mut self, ctx: &Context, on: bool) {
         self.prefs.tray = on;
+        self.save_prefs(ctx);
+    }
+
+    pub fn set_startup(&mut self, ctx: &Context, on: bool) {
+        if let Some(Err(e)) = self.startup.as_ref().map(|s| s.set(on)) {
+            self.error(ctx, format!("{e:#}"));
+        }
+    }
+
+    pub fn set_start_minimized(&mut self, ctx: &Context, on: bool) {
+        self.prefs.start_minimized = on;
+        self.save_prefs(ctx);
+    }
+
+    fn save_prefs(&mut self, ctx: &Context) {
         if let Err(e) = self.prefs.save() {
             self.error(ctx, e);
         }
@@ -206,9 +258,10 @@ impl App {
     fn receive(&mut self, ctx: &Context) {
         while let Some(e) = self.link.poll() {
             match e {
-                Event::Devices(d) => self.devices = d,
+                Event::Devices(d) => self.noticed(d),
                 Event::Connected(s) => {
                     self.connecting = false;
+                    self.failures = 0;
                     self.lost = None;
                     self.adopt(s);
                     // Local slider positions belong to the previous contents.
@@ -220,6 +273,7 @@ impl App {
                     if self.perf.calibrating {
                         self.perf.calibrating = false;
                     }
+                    self.failures = if self.connecting { self.failures + 1 } else { 0 };
                     self.connecting = false;
                     self.state = None;
                     self.live = None;
@@ -230,7 +284,10 @@ impl App {
                     match (why, self.source.take()) {
                         (Some(why), Some(Source::Usb(f))) => {
                             self.error(ctx, why);
-                            self.lost = Some((f, ctx.input(|i| i.time) + 1.0));
+                            // One that cannot be opened is not tried for ever.
+                            if self.failures < 3 {
+                                self.lost = Some((f, ctx.input(|i| i.time) + 1.0));
+                            }
                         }
                         (Some(why), _) => self.error(ctx, why),
                         _ => {}
@@ -274,6 +331,13 @@ impl App {
             } else if let Some(d) = self.devices.iter().find(|d| (d.vid, d.pid) == (f.vid, f.pid)).cloned() {
                 self.lost = None;
                 self.connect(Source::Usb(d));
+            } else if self.auto_select && !self.devices.is_empty() {
+                // Gone for good, it seems, but there is another one.
+                if now > *at + 4.0 {
+                    self.switch(Source::Usb(self.devices[0].clone()));
+                } else {
+                    ctx.request_repaint_after_secs(1.0);
+                }
             }
         }
     }
@@ -344,17 +408,23 @@ impl App {
                 .frame(Frame::new().fill(theme::surface()))
                 .show(ui, |ui| self.nav(ui));
         }
-        CentralPanel::default().frame(Frame::new().fill(theme::page())).show(ui, |ui| match (self.page, connected) {
-            (Page::Home, None) => self.landing(ui),
-            (Page::Home, Some(s)) => self.home(ui, &s),
-            (Page::Macros, _) => pages::macros::show(self, ui),
-            (Page::SnapTap, _) => pages::snap::show(self, ui),
-            (Page::Settings, s) => pages::settings::show(self, ui, s.as_deref()),
-            (Page::Keys, Some(s)) => pages::keys::show(self, ui, &s),
-            (Page::Performance, Some(s)) => pages::performance::show(self, ui, &s),
-            (Page::Advanced, Some(s)) => pages::advanced::show(self, ui, &s),
-            (Page::Lighting, Some(s)) => pages::lighting::show(self, ui, &s),
-            (_, None) => self.page = Page::Home,
+        CentralPanel::default().frame(Frame::new().fill(theme::page())).show(ui, |ui| {
+            // While switching, the page still shows the previous keyboard.
+            if self.connecting && self.state.is_some() {
+                ui.disable();
+            }
+            match (self.page, connected) {
+                (Page::Home, None) => self.landing(ui),
+                (Page::Home, Some(s)) => self.home(ui, &s),
+                (Page::Macros, _) => pages::macros::show(self, ui),
+                (Page::SnapTap, _) => pages::snap::show(self, ui),
+                (Page::Settings, s) => pages::settings::show(self, ui, s.as_deref()),
+                (Page::Keys, Some(s)) => pages::keys::show(self, ui, &s),
+                (Page::Performance, Some(s)) => pages::performance::show(self, ui, &s),
+                (Page::Advanced, Some(s)) => pages::advanced::show(self, ui, &s),
+                (Page::Lighting, Some(s)) => pages::lighting::show(self, ui, &s),
+                (_, None) => self.page = Page::Home,
+            }
         });
         self.question(&ctx);
         self.show_toast(&ctx);
@@ -372,8 +442,14 @@ impl App {
                 credit(ui, "Based on ");
             });
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(24.0);
+                ui.add_space(12.0);
+                self.switcher(ui);
+                ui.add_space(4.0);
                 match (&self.state, &self.source) {
+                    (Some(_), _) if self.connecting => {
+                        ui.label("Reading keyboard…");
+                        ui.spinner();
+                    }
                     (Some(_), Some(Source::Demo)) => {
                         ui.label(RichText::new("Demo keyboard, nothing is written").color(theme::ACCENT));
                     }
@@ -447,7 +523,10 @@ impl App {
             ui.label(
                 RichText::new("Remap keys, tune magnetic switches, set up lighting and record macros.").size(16.0),
             );
-            ui.label(RichText::new("Connect your keyboard by USB cable, then select it.").size(16.0));
+            ui.label(
+                RichText::new("Connect your keyboard by USB cable. It opens by itself, or you can select it.")
+                    .size(16.0),
+            );
             ui.add_space(26.0);
             if self.connecting {
                 ui.spinner();
@@ -474,11 +553,55 @@ impl App {
         });
     }
 
+    /// The small icon in the top right corner.
+    fn switcher(&mut self, ui: &mut Ui) {
+        const TITLE: &str = "Switch keyboard";
+        let (rect, r) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, TITLE));
+        let open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&r));
+        let color = if open || r.hovered() || r.has_focus() { theme::link() } else { theme::icon() };
+        let p = ui.painter();
+        if open || r.hovered() || r.has_focus() {
+            p.rect_filled(rect, 8, theme::lavender());
+        }
+        // A keyboard above two arrows.
+        let (c, s) = (rect.center(), Stroke::new(1.6, color));
+        p.rect_stroke(Rect::from_center_size(c - vec2(0.0, 5.0), vec2(24.0, 13.0)), 2, s, StrokeKind::Middle);
+        for x in [-6.0, -2.0, 2.0, 6.0] {
+            p.rect_filled(Rect::from_center_size(c + vec2(x, -7.5), Vec2::splat(2.0)), 0, color);
+        }
+        p.rect_filled(Rect::from_center_size(c + vec2(0.0, -3.0), vec2(10.0, 2.0)), 0, color);
+        for (y, way) in [(6.0, 1.0), (11.0, -1.0)] {
+            let tip = c + vec2(way * 9.0, y);
+            p.line_segment([c + vec2(-way * 9.0, y), tip], s);
+            p.line_segment([tip - vec2(way * 3.5, 2.5 * way), tip], s);
+        }
+        Popup::menu(&r).width(320.0).gap(6.0).show(|ui| {
+            ui.label(theme::heading("Keyboards"));
+            self.device_menu(ui);
+        });
+        if !open {
+            r.on_hover_text(TITLE);
+        }
+    }
+
     fn device_menu(&mut self, ui: &mut Ui) {
         let mut chosen = None;
-        for d in &self.devices {
-            let name = models::by_id(d.vid, d.pid).map_or(d.product.as_str(), |m| m.name);
-            if ui.add(Button::new(name).min_size(vec2(300.0, 32.0))).clicked() {
+        let current = if self.state.is_some() || self.connecting { self.source.clone() } else { None };
+        for (n, d) in self.devices.iter().enumerate() {
+            let mut name = models::by_id(d.vid, d.pid).map_or(d.product.as_str(), |m| m.name).to_string();
+            // Tells several of the same model apart.
+            let same = |o: &&Found| (o.vid, o.pid) == (d.vid, d.pid);
+            if self.devices.iter().filter(same).count() > 1 {
+                name = format!("{name} ({})", self.devices[..=n].iter().filter(same).count());
+            }
+            let on = current == Some(Source::Usb(d.clone()));
+            let b = Button::selectable(on, name).min_size(vec2(300.0, 32.0));
+            if ui.add(b).clicked() {
+                if on {
+                    ui.close();
+                    continue;
+                }
                 chosen = Some(d.clone());
             }
         }
@@ -487,7 +610,7 @@ impl App {
             ui.label("Use the USB cable, not Bluetooth or the 2.4 GHz receiver. The list updates by itself.");
         }
         if let Some(d) = chosen {
-            self.connect(Source::Usb(d));
+            self.switch(Source::Usb(d));
             ui.close();
         }
     }

@@ -3,7 +3,7 @@ members = [".", "protocol", "install", "setup"]
 
 [package]
 name = "rk-driver"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "Unofficial native Windows driver for Royal Kludge magnetic keyboards"
 
@@ -12,6 +12,7 @@ rk-protocol = { path = "protocol" }
 rk-install = { path = "install" }
 anyhow = "1"
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
+raw-window-handle = "0.6"
 rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

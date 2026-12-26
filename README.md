@@ -44,11 +44,16 @@ Close the web driver first: two programs changing the same keyboard get in each 
 | Macro Manager | Record, edit, import and export (`.rk` files, same format as the site) |
 | Lighting | 20 effects, static color, a color per key |
 | WASD Snap Tap | Last pressed key wins for A/D and W/S, on any keyboard |
-| Settings | Light mode, dark mode or match Windows, snap tap in the system tray, keyboard info, factory reset |
+| Settings | Light mode, dark mode or match Windows, snap tap in the system tray, start with Windows, keyboard info, factory reset |
 
 Key maps, travel, lighting and advanced keys are stored on the keyboard, in the selected profile.
 Macros are stored in `%APPDATA%\RK Driver\macros.json`, because the keyboard cannot return them.
 The light or dark choice and the snap tap and tray switches are stored beside them in `settings.json`.
+
+## Choosing a keyboard
+
+The first supported RK keyboard found opens by itself, also when it is plugged in later. With more than one, use the small
+keyboard icon in the top right corner to switch.
 
 ## WASD snap tap
 
@@ -63,7 +68,11 @@ is open, also when minimized, or in the system tray (see below). There are two s
 
 To keep it running after you close the window, turn on **Settings > Keep snap tap running in the system tray**. Only snap
 tap stays, in a small process of its own without the window or its graphics. Click the icon near the clock to open RK
-Driver again, or right-click it to exit. It does not start with Windows by itself.
+Driver again, or right-click it to exit.
+
+To have it ready after signing in, turn on **Settings > Start RK Driver with Windows**. With **Start minimized** as well,
+only the icon near the clock appears if the system tray setting is on; otherwise the window starts minimized on the
+taskbar. Both are off until you turn them on.
 
 A keyboard is recognised by a checksum of its model and serial number. Only the checksum is saved, in `settings.json`.
 

@@ -24,8 +24,14 @@ fn main() -> eframe::Result {
     if has("--uninstall") {
         std::process::exit(uninstall(has("--quiet")));
     }
-    if has("--tray") {
-        tray::run(&prefs::Prefs::load(prefs::Prefs::default_path()));
+    let prefs = prefs::Prefs::load(prefs::Prefs::default_path());
+    let by_windows = has(rk_install::STARTUP_ARG);
+    if by_windows && (tray::WindowOpen::any() || rk_install::tray_runs()) {
+        return Ok(());
+    }
+    let minimized = by_windows && prefs.start_minimized;
+    if has("--tray") || (minimized && prefs.keeps_running()) {
+        tray::run(&prefs);
         return Ok(());
     }
     // From here on the window looks after snap tap.
@@ -46,8 +52,13 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let library = macros::Library::load(macros::Library::default_path());
-            let prefs = prefs::Prefs::load(prefs::Prefs::default_path());
-            Ok(Box::new(app::App::new(&cc.egui_ctx, demo, library, prefs)))
+            let mut app = app::App::new(&cc.egui_ctx, demo, library, prefs);
+            app.startup = rk_install::Startup::of_user().ok();
+            app.auto_select = !demo;
+            if minimized {
+                minimize(cc);
+            }
+            Ok(Box::new(app))
         }),
     );
     if let Err(e) = &r {
@@ -61,6 +72,16 @@ fn main() -> eframe::Result {
     drop(open);
     tray::take_over(&prefs::Prefs::load(prefs::Prefs::default_path()));
     r
+}
+
+/// Before eframe shows its window, which would otherwise flash up.
+fn minimize(cc: &eframe::CreationContext<'_>) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_SHOWMINNOACTIVE, ShowWindow};
+    if let Ok(RawWindowHandle::Win32(h)) = cc.window_handle().map(|h| h.as_raw()) {
+        // SAFETY: the window exists and belongs to this thread.
+        unsafe { ShowWindow(h.hwnd.get() as _, SW_SHOWMINNOACTIVE) };
+    }
 }
 
 /// `--uninstall`, as started from "Installed apps" in Windows.

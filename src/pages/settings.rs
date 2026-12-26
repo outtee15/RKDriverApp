@@ -2,6 +2,7 @@ use crate::app::{App, Ask, SITE, credit, model_name};
 use crate::prefs::Look;
 use crate::theme;
 use eframe::egui::*;
+use rk_install::Starts;
 use rk_protocol::{Os, State};
 
 pub fn show(app: &mut App, ui: &mut Ui, s: Option<&State>) {
@@ -48,6 +49,8 @@ fn body(app: &mut App, ui: &mut Ui, s: Option<&State>) {
     };
     ui.add(Label::new(theme::small(what)).wrap());
     ui.add_space(12.0);
+    startup(app, ui);
+    ui.add_space(12.0);
     ui.label(theme::heading("Keyboard info"));
     Frame::new().fill(theme::lavender()).corner_radius(6).inner_margin(16).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -92,6 +95,46 @@ fn body(app: &mut App, ui: &mut Ui, s: Option<&State>) {
         .wrap(),
     );
     ui.label(theme::small(format!("RK Driver {}", env!("CARGO_PKG_VERSION"))));
+}
+
+fn startup(app: &mut App, ui: &mut Ui) {
+    ui.label(theme::heading("When Windows starts"));
+    // Asked each time, as it can also be changed in Windows.
+    let state = app.startup.as_ref().map_or(Starts::Off, |s| s.state());
+    let mut on = state != Starts::Off;
+    ui.horizontal(|ui| {
+        if theme::switch(ui, &mut on, "Start RK Driver with Windows").changed() {
+            app.set_startup(ui.ctx(), on);
+        }
+        ui.label("Start RK Driver with Windows");
+    });
+    ui.add_enabled_ui(on, |ui| {
+        ui.horizontal(|ui| {
+            let mut small = app.prefs.start_minimized;
+            if theme::switch(ui, &mut small, "Start minimized").changed() {
+                app.set_start_minimized(ui.ctx(), small);
+            }
+            ui.label("Start minimized");
+        });
+    });
+    let what = match (state, app.prefs.start_minimized) {
+        (Starts::Blocked, _) => {
+            "Windows has this switched off. Turn RK Driver on in the Windows settings, under Apps, Startup."
+        }
+        (Starts::Off, _) => "Snap tap then works without opening RK Driver first.",
+        (Starts::On, false) => "The window opens after you sign in to Windows.",
+        (Starts::On, true) if app.prefs.keeps_running() => {
+            "Only snap tap starts, as an icon near the clock. Click the icon to open the window."
+        }
+        (Starts::On, true) if app.prefs.tray => {
+            "Starts as a minimized window on the taskbar, because snap tap is off everywhere."
+        }
+        (Starts::On, true) => {
+            "Starts as a minimized window on the taskbar. To start as an icon near the clock, also turn on the system tray \
+             above."
+        }
+    };
+    ui.add(Label::new(theme::small(what)).wrap());
 }
 
 fn buttons(app: &mut App, ui: &mut Ui, s: Option<&State>, wide: Vec2) {
