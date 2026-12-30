@@ -17,7 +17,7 @@ and belongs to them; it is used here only to show which keyboards the app is for
 
 ## Install
 
-1. Download `rk-driver-setup.exe` from the [latest release](https://github.com/outtee15/rk-driver-unofficial/releases/latest).
+1. Download `rk-driver-setup.exe` from the [latest release](https://github.com/outtee15/RKDriverApp/releases/latest).
 2. Run it. The file is not signed, so Windows may show "Windows protected your PC". If you trust it, choose
    **More info**, then **Run anyway**.
 3. Choose whether you want a desktop shortcut and help with pinning the app to the Start menu, then press **Install**.

@@ -13,7 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{GUID, HSTRING, Interface, PCWSTR, PWSTR};
 
 pub const EXE: &str = "rk-driver.exe";
-pub const SITE: &str = "https://github.com/outtee15/rk-driver-unofficial";
+pub const SITE: &str = "https://github.com/outtee15/RKDriverApp";
 const LINK: &str = "RK Driver.lnk";
 const WINDOWS: &str = r"Software\Microsoft\Windows\CurrentVersion";
 const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RKDriverUnofficial";
